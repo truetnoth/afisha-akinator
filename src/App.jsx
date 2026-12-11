@@ -72,7 +72,6 @@ export default function App() {
   const [answers, setAnswers] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [notice, setNotice] = useState('');
-  const [visibleCount, setVisibleCount] = useState(6);
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const requestId = useRef(0);
@@ -139,7 +138,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    setVisibleCount(6);
     setShareMessage('');
     setShareUrl('');
   }, [answers, screen]);
@@ -278,18 +276,11 @@ export default function App() {
             : 'Вот какие спектакли мы советуем, опираясь на ваши ответы'}</h2>
 
           {ranking.items.length > 0 ? (
-            <>
-              <div className="performance-list">
-                {ranking.items.slice(0, visibleCount).map(({ performance }) => (
-                  <PerformanceCard performance={performance} key={performance['afisha-link']} />
-                ))}
-              </div>
-              {visibleCount < ranking.items.length && (
-                <button className="button button--more" type="button" onClick={() => setVisibleCount(visibleCount + 6)}>
-                  Ещё
-                </button>
-              )}
-            </>
+            <div className="performance-list">
+              {ranking.items.slice(0, 6).map(({ performance }) => (
+                <PerformanceCard performance={performance} key={performance['afisha-link']} />
+              ))}
+            </div>
           ) : (
             <div className="empty-results">
               <h2>Подходящих спектаклей не нашлось</h2>
