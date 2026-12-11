@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCatalog } from './lib/loadCatalog.js';
-import {
-  answerSummary,
-  normalizeQuizState,
-  pruneAnswers,
-  rankPerformances,
-  restoreAnswers,
-} from './lib/quiz.js';
+import { normalizeQuizState, rankPerformances, restoreAnswers } from './lib/quiz.js';
 
 const SNAPSHOT_URLS = {
   performances: `${import.meta.env.BASE_URL}data/performances.csv`,
@@ -25,34 +19,48 @@ function answersUrl(catalog, answers) {
 function formatPrice(price) {
   const value = Number(String(price).replace(/[^0-9.,]/g, '').replace(',', '.'));
   if (!Number.isFinite(value) || value <= 0) return price;
-  return `${new Intl.NumberFormat('ru-RU').format(value)} ₽`;
+  return `от ${new Intl.NumberFormat('ru-RU').format(value)} ₽`;
 }
 
-function formatLength(performance) {
-  const approximate = performance.meta_notes?.toLowerCase().includes('длительность');
-  return `${approximate ? '≈' : ''}${performance.length} мин`;
+function formatDates(value) {
+  const dates = (String(value).match(/\d{4}-\d{2}-\d{2}/g) ?? []).filter((date) => {
+    const parsed = new Date(`${date}T12:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  });
+  if (dates.length === 0) return '';
+  const format = (date, withYear = true) => new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric', month: 'long', timeZone: 'UTC', ...(withYear ? { year: 'numeric' } : {}),
+  }).format(new Date(`${date}T12:00:00Z`));
+  if (dates.length === 1) return format(dates[0]);
+  const sameYear = dates[0].slice(0, 4) === dates.at(-1).slice(0, 4);
+  return `${format(dates[0], !sameYear)} — ${format(dates.at(-1))}`;
 }
 
-function PerformanceCard({ performance, score, fullMatch }) {
+function BackIcon() {
   return (
-    <article className="performance-card">
-      <img src={performance.image} alt={`Афиша спектакля «${performance.name}»`} loading="lazy" />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m15 5-7 7 7 7" />
+    </svg>
+  );
+}
+
+function PerformanceCard({ performance }) {
+  return (
+    <a
+      className="performance-card"
+      href={performance['afisha-link']}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`${performance.name} — подробнее в Афише`}
+    >
+      <img src={performance.image} alt="" loading="lazy" />
       <div className="performance-card__body">
-        <p className="performance-card__genre">{performance.genre}</p>
+        <p className="performance-card__price">{formatPrice(performance.price)}</p>
         <h3>{performance.name}</h3>
-        <p className="performance-card__match">
-          {fullMatch && 'Полное совпадение · '}Баллы: {score}
-        </p>
-        <p className="performance-card__meta">
-          {performance.theatre}<br />
-          {formatLength(performance)} · {performance.age} · от {formatPrice(performance.price)}
-        </p>
-        <p className="performance-card__description">{performance.description}</p>
-        <a className="button button--secondary" href={performance['afisha-link']} target="_blank" rel="noreferrer">
-          Подобрать дату в Афише
-        </a>
+        <p className="performance-card__theatre">{performance.theatre}</p>
+        <p className="performance-card__dates">{formatDates(performance.date)}</p>
       </div>
-    </article>
+    </a>
   );
 }
 
@@ -60,7 +68,7 @@ export default function App() {
   const [catalog, setCatalog] = useState(null);
   const [status, setStatus] = useState('loading');
   const [source, setSource] = useState('live');
-  const [screen, setScreen] = useState('start');
+  const [screen, setScreen] = useState('quiz');
   const [answers, setAnswers] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [notice, setNotice] = useState('');
@@ -69,6 +77,7 @@ export default function App() {
   const [shareUrl, setShareUrl] = useState('');
   const requestId = useRef(0);
   const requestController = useRef(null);
+  const focusTarget = useRef(null);
 
   const load = useCallback(() => {
     const id = ++requestId.current;
@@ -97,7 +106,7 @@ export default function App() {
               ? 'Подборка пересчитана по актуальной афише.'
               : 'Подборка пересчитана по сохранённому снимку афиши.');
         } else {
-          setScreen('start');
+          setScreen('quiz');
           setNotice(restored.hasUnrecoverableAnswers
             ? 'Не удалось восстановить ответы из ссылки. Пройдите опрос заново.'
             : '');
@@ -141,41 +150,43 @@ export default function App() {
     }
   }, [currentIndex, quizState.visibleQuestions.length]);
 
-  const start = () => {
-    setCurrentIndex(0);
-    setScreen('quiz');
-  };
+  useEffect(() => {
+    if (status === 'ready') focusTarget.current?.focus();
+  }, [status, screen, currentIndex]);
 
   const restart = () => {
     if (catalog) window.history.replaceState(null, '', answersUrl(catalog, {}));
     setAnswers({});
     setCurrentIndex(0);
     setNotice('');
-    setScreen('start');
+    setScreen('quiz');
   };
 
-  const chooseAnswer = (parameter, answerKey) => {
-    setAnswers((current) => pruneAnswers(
-      catalog.questions,
-      { ...current, [parameter]: answerKey },
-      catalog.answersByKey,
-    ));
-  };
-
-  const showResults = () => {
-    const normalizedAnswers = pruneAnswers(catalog.questions, answers, catalog.answersByKey);
-    setAnswers(normalizedAnswers);
-    window.history.replaceState(null, '', answersUrl(catalog, normalizedAnswers));
-    setNotice(source === 'live'
-      ? 'Подборка пересчитана по актуальной афише.'
-      : 'Подборка пересчитана по сохранённому снимку афиши.');
+  const showResults = (nextAnswers) => {
+    window.history.replaceState(null, '', answersUrl(catalog, nextAnswers));
+    setNotice('');
     setScreen('results');
   };
 
-  const next = () => {
-    if (!answers[currentQuestion?.parameter]) return;
-    if (currentIndex < quizState.visibleQuestions.length - 1) setCurrentIndex(currentIndex + 1);
-    else showResults();
+  const chooseAnswer = (parameter, answerKey) => {
+    const { answers: nextAnswers, visibleQuestions } = normalizeQuizState(
+      catalog.questions,
+      { ...answers, [parameter]: answerKey },
+      catalog.answersByKey,
+    );
+    setAnswers(nextAnswers);
+    if (currentIndex < visibleQuestions.length - 1) setCurrentIndex(currentIndex + 1);
+    else showResults(nextAnswers);
+  };
+
+  const goBack = () => {
+    if (screen === 'results') {
+      setNotice('');
+      setCurrentIndex(Math.max(0, quizState.visibleQuestions.length - 1));
+      setScreen('quiz');
+    } else if (currentIndex > 0) {
+      setCurrentIndex(currentIndex - 1);
+    }
   };
 
   const share = async () => {
@@ -218,12 +229,19 @@ export default function App() {
 
   const currentQuestion = quizState.visibleQuestions[currentIndex];
   const selectedAnswerKey = answers[currentQuestion?.parameter];
+  const canGoBack = currentIndex > 0 || screen === 'results';
 
   return (
-    <main className="app">
+    <main className={`app app--${screen}`}>
+      {canGoBack && (
+        <button className="back-button" type="button" onClick={goBack} aria-label="Назад">
+          <BackIcon />
+        </button>
+      )}
+
       <header className="header">
-        <span className="header__label">Театральный подборщик</span>
-        {screen !== 'start' && <button className="text-button" type="button" onClick={restart}>Начать заново</button>}
+        <h1>Какой спектакль<br className="mobile-break" /> вам подойдет</h1>
+        <p>Тест от Т—Ж из нескольких вопросов</p>
       </header>
 
       {source === 'snapshot' && (
@@ -231,92 +249,39 @@ export default function App() {
       )}
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      {screen === 'start' && (
-        <section className="start-screen">
-          <h1>Какой спектакль вам подойдёт?</h1>
-          <p>Ответьте на несколько вопросов о настроении и компании — мы подберём спектакли из московской афиши.</p>
-          <p>Один вопрос — один ответ. Можно вернуться назад и изменить выбор.</p>
-          <button className="button" type="button" onClick={start}>Начать подбор</button>
-        </section>
-      )}
-
       {screen === 'quiz' && currentQuestion && (
         <section className="quiz">
-          <div className="progress" aria-label={`Вопрос ${currentIndex + 1} из ${quizState.visibleQuestions.length}`}>
-            <div className="progress__track">
-              <div
-                className="progress__bar"
-                style={{ width: `${((currentIndex + 1) / quizState.visibleQuestions.length) * 100}%` }}
-              />
-            </div>
-            <span>Вопрос {currentIndex + 1} из {quizState.visibleQuestions.length}</span>
-          </div>
-
-          <fieldset>
-            <legend>{currentQuestion.text}</legend>
+          <fieldset key={currentQuestion.parameter}>
+            <legend ref={focusTarget} tabIndex={-1}>{currentQuestion.text}</legend>
             <div className="answers">
               {currentQuestion.answers.map((answer) => (
-                <label className={`answer ${selectedAnswerKey === answer.key ? 'answer--selected' : ''}`} key={answer.key}>
-                  <input
-                    type="radio"
-                    name={currentQuestion.parameter}
-                    value={answer.key}
-                    checked={selectedAnswerKey === answer.key}
-                    onChange={() => chooseAnswer(currentQuestion.parameter, answer.key)}
-                  />
-                  <span>{answer.label}</span>
-                </label>
+                <button
+                  className={`answer ${selectedAnswerKey === answer.key ? 'answer--selected' : ''}`}
+                  type="button"
+                  aria-pressed={selectedAnswerKey === answer.key}
+                  key={answer.key}
+                  onClick={() => chooseAnswer(currentQuestion.parameter, answer.key)}
+                >
+                  {answer.label}
+                </button>
               ))}
             </div>
           </fieldset>
-
-          <div className="quiz__controls">
-            <button
-              className="button button--secondary"
-              type="button"
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex(currentIndex - 1)}
-            >
-              Назад
-            </button>
-            <button className="button" type="button" disabled={!selectedAnswerKey} onClick={next}>
-              {currentIndex === quizState.visibleQuestions.length - 1 ? 'Показать спектакли' : 'Далее'}
-            </button>
-          </div>
+          {currentIndex > 0 && <button className="quiz__back" type="button" onClick={goBack}>Назад</button>}
         </section>
       )}
 
       {screen === 'results' && ranking && (
         <section className="results">
-          <h1>{ranking.allNeutral ? 'Спектакли, с которых хорошо начинать' : 'Ваша подборка спектаклей'}</h1>
-          <p>{ranking.allNeutral
-            ? 'Вы выбрали нейтральные ответы, поэтому сначала показываем редакционные рекомендации.'
-            : 'Совпадения с вашими ответами — выше в подборке.'}</p>
-
-          <div className="results__actions">
-            <button className="button button--secondary" type="button" onClick={share}>Поделиться ссылкой</button>
-            <button className="button button--secondary" type="button" onClick={restart}>Начать заново</button>
-          </div>
-          {shareMessage && <p role="status">{shareMessage}</p>}
-          {shareUrl && (
-            <input className="share-url" type="text" readOnly value={shareUrl} onFocus={(event) => event.target.select()} />
-          )}
-
-          <details className="answer-summary">
-            <summary>Ваши ответы</summary>
-            <ul>{answerSummary(catalog, answers).map((item) => <li key={item.key}>{item.label}</li>)}</ul>
-          </details>
+          <h2 className="results__title" ref={focusTarget} tabIndex={-1}>{ranking.allNeutral
+            ? 'Вот спектакли, с которых хорошо начинать'
+            : 'Вот какие спектакли мы советуем, опираясь на ваши ответы'}</h2>
 
           {ranking.items.length > 0 ? (
             <>
               <div className="performance-list">
-                {ranking.items.slice(0, visibleCount).map(({ performance, score, fullMatch }) => (
-                  <PerformanceCard
-                    performance={performance}
-                    score={score}
-                    fullMatch={fullMatch}
-                    key={performance['afisha-link']}
-                  />
+                {ranking.items.slice(0, visibleCount).map(({ performance }) => (
+                  <PerformanceCard performance={performance} key={performance['afisha-link']} />
                 ))}
               </div>
               {visibleCount < ranking.items.length && (
@@ -329,8 +294,16 @@ export default function App() {
             <div className="empty-results">
               <h2>Подходящих спектаклей не нашлось</h2>
               <p>Попробуйте пройти опрос ещё раз и изменить ответы.</p>
-              <button className="button" type="button" onClick={restart}>Начать заново</button>
             </div>
+          )}
+
+          <div className="results__actions">
+            <button className="button button--share" type="button" onClick={share}>Поделиться ссылкой на подборку</button>
+            <button className="restart-button" type="button" onClick={restart}>Пройти тест еще раз</button>
+          </div>
+          {shareMessage && <p className="share-message" role="status">{shareMessage}</p>}
+          {shareUrl && (
+            <input className="share-url" type="text" readOnly aria-label="Ссылка на подборку" value={shareUrl} onFocus={(event) => event.target.select()} />
           )}
         </section>
       )}
