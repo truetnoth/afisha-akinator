@@ -98,7 +98,7 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
-  const [showAllResults, setShowAllResults] = useState(false);
+  const [additionalResultsCount, setAdditionalResultsCount] = useState(0);
   const requestId = useRef(0);
   const requestController = useRef(null);
   const focusTarget = useRef(null);
@@ -166,12 +166,14 @@ export default function App() {
   useEffect(() => {
     setShareMessage('');
     setShareUrl('');
-    setShowAllResults(false);
+    setAdditionalResultsCount(0);
   }, [answers, screen]);
 
   useEffect(() => {
-    if (showAllResults) additionalResults.current?.querySelector('a')?.focus();
-  }, [showAllResults]);
+    if (additionalResultsCount > 0) {
+      additionalResults.current?.querySelectorAll('a')[additionalResultsCount - 10]?.focus();
+    }
+  }, [additionalResultsCount]);
 
   useEffect(() => {
     if (currentIndex >= quizState.visibleQuestions.length) {
@@ -313,15 +315,15 @@ export default function App() {
                   <PerformanceCard performance={performance} featured key={performance['afisha-link']} />
                 ))}
               </div>
-              {ranking.items.length > 6 && !showAllResults && (
-                <button className="more-button" type="button" onClick={() => setShowAllResults(true)}>Ещё</button>
-              )}
-              {showAllResults && (
+              {additionalResultsCount > 0 && (
                 <div className="performance-list performance-list--compact" ref={additionalResults}>
-                  {ranking.items.slice(6).map(({ performance }) => (
+                  {ranking.items.slice(6, 6 + additionalResultsCount).map(({ performance }) => (
                     <PerformanceCard performance={performance} key={performance['afisha-link']} />
                   ))}
                 </div>
+              )}
+              {additionalResultsCount < ranking.items.length - 6 && (
+                <button className="more-button" type="button" onClick={() => setAdditionalResultsCount((count) => count + 10)}>Ещё</button>
               )}
             </>
           ) : (
