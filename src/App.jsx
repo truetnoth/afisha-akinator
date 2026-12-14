@@ -44,7 +44,31 @@ function BackIcon() {
   );
 }
 
-function PerformanceCard({ performance }) {
+function PerformanceCard({ performance, featured = false }) {
+  if (featured) {
+    return (
+      <a
+        className="performance-card performance-card--featured"
+        href={performance['afisha-link']}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`${performance.name} — подробнее в Афише`}
+      >
+        <img src={performance.image} alt="" loading="lazy" />
+        <div className="performance-card__body">
+          <h3>{performance.name}</h3>
+          <p className="performance-card__theatre">{performance.theatre}</p>
+          <p className="performance-card__dates">{formatDates(performance.date)}</p>
+          <p className="performance-card__description">{performance.description}</p>
+          <div className="performance-card__details">
+            <span className="performance-card__price">{formatPrice(performance.price)}</span>
+            {performance.length && <span>{performance.length} минут</span>}
+          </div>
+        </div>
+      </a>
+    );
+  }
+
   return (
     <a
       className="performance-card"
@@ -74,9 +98,11 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
+  const [showAllResults, setShowAllResults] = useState(false);
   const requestId = useRef(0);
   const requestController = useRef(null);
   const focusTarget = useRef(null);
+  const additionalResults = useRef(null);
 
   const load = useCallback(() => {
     const id = ++requestId.current;
@@ -140,7 +166,12 @@ export default function App() {
   useEffect(() => {
     setShareMessage('');
     setShareUrl('');
+    setShowAllResults(false);
   }, [answers, screen]);
+
+  useEffect(() => {
+    if (showAllResults) additionalResults.current?.querySelector('a')?.focus();
+  }, [showAllResults]);
 
   useEffect(() => {
     if (currentIndex >= quizState.visibleQuestions.length) {
@@ -276,11 +307,23 @@ export default function App() {
             : 'Вот какие спектакли мы советуем, опираясь на ваши ответы'}</h2>
 
           {ranking.items.length > 0 ? (
-            <div className="performance-list">
-              {ranking.items.slice(0, 6).map(({ performance }) => (
-                <PerformanceCard performance={performance} key={performance['afisha-link']} />
-              ))}
-            </div>
+            <>
+              <div className="performance-list performance-list--featured">
+                {ranking.items.slice(0, 6).map(({ performance }) => (
+                  <PerformanceCard performance={performance} featured key={performance['afisha-link']} />
+                ))}
+              </div>
+              {ranking.items.length > 6 && !showAllResults && (
+                <button className="more-button" type="button" onClick={() => setShowAllResults(true)}>Ещё</button>
+              )}
+              {showAllResults && (
+                <div className="performance-list performance-list--compact" ref={additionalResults}>
+                  {ranking.items.slice(6).map(({ performance }) => (
+                    <PerformanceCard performance={performance} key={performance['afisha-link']} />
+                  ))}
+                </div>
+              )}
+            </>
           ) : (
             <div className="empty-results">
               <h2>Подходящих спектаклей не нашлось</h2>

@@ -115,12 +115,27 @@ legend {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 28px 18px;
 }
+.performance-list--featured {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
 .performance-card {
   display: block;
   min-width: 0;
   color: inherit;
   text-decoration: none;
 }
+.more-button {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 24px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  background: #fff;
+  color: #1769c2;
+  cursor: pointer;
+}
+.performance-list--compact { margin-top: 28px; }
 .performance-card > img {
   display: block;
   width: 100%;
@@ -154,6 +169,84 @@ legend {
 }
 .performance-card__theatre { color: #555; }
 .performance-card__dates { color: #666; }
+.performance-card--featured {
+  position: relative;
+  display: flex;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  align-items: flex-end;
+  border-radius: 16px;
+  background: #252525;
+  color: #fff;
+  isolation: isolate;
+}
+.performance-card--featured::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 30%, rgba(0, 0, 0, 0.45) 100%);
+  content: "";
+}
+.performance-card--featured > img {
+  position: absolute;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+}
+.performance-card--featured .performance-card__body {
+  width: 100%;
+  padding: 24px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.72) 18px, rgba(0, 0, 0, 0.94) 100%);
+}
+.performance-card--featured h3 {
+  overflow: visible;
+  margin-bottom: 8px;
+  font-size: 26px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+.performance-card--featured .performance-card__theatre,
+.performance-card--featured .performance-card__dates {
+  overflow: visible;
+  color: #fff;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+.performance-card__description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 12px !important;
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.performance-card__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.performance-card--featured .performance-card__price {
+  max-width: 100%;
+  margin: 0 !important;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #222;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 .button {
   display: inline-flex;
   min-height: 48px;
@@ -187,6 +280,10 @@ legend {
   .header h1 { font-size: 30px; }
   .mobile-break { display: initial; }
   .performance-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
+  .performance-list--featured { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .performance-card--featured { border-radius: 14px; }
+  .performance-card--featured .performance-card__body { padding: 18px; }
+  .performance-card--featured h3 { font-size: 24px; }
   .results__title { font-size: 18px; }
 }
 
