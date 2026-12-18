@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cardBadges } from './lib/badges.js';
 import { loadCatalog } from './lib/loadCatalog.js';
-import { normalizeQuizState, rankPerformances, restoreAnswers } from './lib/quiz.js';
+import { getMaxQuizLength, normalizeQuizState, rankPerformances, restoreAnswers } from './lib/quiz.js';
 
 const SNAPSHOT_URLS = {
   performances: `${import.meta.env.BASE_URL}data/performances.csv`,
@@ -10,6 +11,8 @@ const SNAPSHOT_URLS = {
 const LAYOUTS = ['default', 'mixed', 'tile'];
 
 function initialLayout() {
+  const routeLayout = window.location.pathname.match(/\/([123])\/?$/)?.[1];
+  if (routeLayout) return LAYOUTS[Number(routeLayout) - 1];
   const value = new URLSearchParams(window.location.search).get('layout');
   return LAYOUTS.includes(value) ? value : 'default';
 }
@@ -67,14 +70,25 @@ function RestartIcon() {
   );
 }
 
-function PerformanceCard({ performance, featured = false, demo = false, index = 0 }) {
-  const cashback = performance.cashback_percent ?? (demo && index === 0 ? 7 : null);
-  const lowStock = performance.low_stock || (demo && index === 1);
+function PerformanceCard({ performance, featured = false, compact = false }) {
+  const { cashback, lowStock } = cardBadges(performance, compact);
+  const cashbackLabel = cashback && `Кэшбэк ${new Intl.NumberFormat('ru-RU').format(cashback)}%`;
+  const accessibilityLabel = [
+    performance.name,
+    lowStock && 'Успейте купить',
+    cashbackLabel,
+    'подробнее в Афише',
+  ].filter(Boolean).join(' — ');
   const badges = (
-    <span className="performance-card__badges">
-      {cashback && <span className="badge">Кэшбэк {new Intl.NumberFormat('ru-RU').format(cashback)}%</span>}
-      {lowStock && <span className="badge">Успейте купить</span>}
-    </span>
+    <>
+      {lowStock && <span className="badge badge--low-stock">Успейте купить</span>}
+      {cashback && (
+        <span className="badge badge--cashback">
+          <span className="badge__cashback-icon" aria-hidden="true" />
+          {new Intl.NumberFormat('ru-RU').format(cashback)}%
+        </span>
+      )}
+    </>
   );
 
   if (featured) {
@@ -84,10 +98,10 @@ function PerformanceCard({ performance, featured = false, demo = false, index = 
         href={performance['afisha-link']}
         target="_blank"
         rel="noreferrer"
-        aria-label={`${performance.name} — подробнее в Афише`}
+        aria-label={accessibilityLabel}
       >
         <img src={performance.image} alt="" loading="lazy" />
-        {(cashback || lowStock) && badges}
+        {badges}
         <div className="performance-card__body">
           <h3>{performance.name}</h3>
           <p className="performance-card__theatre">{performance.theatre}</p>
@@ -108,10 +122,12 @@ function PerformanceCard({ performance, featured = false, demo = false, index = 
       href={performance['afisha-link']}
       target="_blank"
       rel="noreferrer"
-      aria-label={`${performance.name} — подробнее в Афише`}
+      aria-label={accessibilityLabel}
     >
-      <img src={performance.image} alt="" loading="lazy" />
-      {(cashback || lowStock) && badges}
+      <div className="performance-card__image">
+        <img src={performance.image} alt="" loading="lazy" />
+        {badges}
+      </div>
       <div className="performance-card__body">
         <p className="performance-card__price">{formatPrice(performance.price)}</p>
         <h3>{performance.name}</h3>
@@ -125,15 +141,13 @@ function PerformanceCard({ performance, featured = false, demo = false, index = 
 export default function App() {
   const [catalog, setCatalog] = useState(null);
   const [status, setStatus] = useState('loading');
-  const [source, setSource] = useState('live');
   const [screen, setScreen] = useState('quiz');
   const [answers, setAnswers] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [notice, setNotice] = useState('');
+  const [maxProgressStep, setMaxProgressStep] = useState(1);
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
-  const [layout, setLayout] = useState(initialLayout);
-  const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get('demo') === '1');
+  const [layout] = useState(initialLayout);
   const [visibleCount, setVisibleCount] = useState(6);
   const requestId = useRef(0);
   const requestController = useRef(null);
@@ -146,31 +160,22 @@ export default function App() {
     const controller = new AbortController();
     requestController.current = controller;
     setStatus('loading');
-    setNotice('');
 
     loadCatalog({ snapshotUrls: SNAPSHOT_URLS, signal: controller.signal })
       .then((result) => {
         if (id !== requestId.current) return;
         const restored = restoreAnswers(result.catalog, new URLSearchParams(window.location.search));
         setCatalog(result.catalog);
-        setSource(result.source);
         setAnswers(restored.answers);
         setCurrentIndex(0);
+        setMaxProgressStep(restored.hasResults ? getMaxQuizLength(result.catalog.questions) : 1);
         setStatus('ready');
 
         if (restored.hasResults) {
           window.history.replaceState(null, '', answersUrl(result.catalog, restored.answers));
           setScreen('results');
-          setNotice(restored.hasOutdatedAnswers
-            ? 'Часть ответов из ссылки устарела. Подборка пересчитана без них.'
-            : result.source === 'live'
-              ? 'Подборка пересчитана по актуальной афише.'
-              : 'Подборка пересчитана по сохранённому снимку афиши.');
         } else {
           setScreen('quiz');
-          setNotice(restored.hasUnrecoverableAnswers
-            ? 'Не удалось восстановить ответы из ссылки. Пройдите опрос заново.'
-            : '');
         }
       })
       .catch(() => {
@@ -192,6 +197,10 @@ export default function App() {
       ? normalizeQuizState(catalog.questions, answers, catalog.answersByKey)
       : { answers: {}, visibleQuestions: [] },
     [catalog, answers],
+  );
+  const quizLength = useMemo(
+    () => catalog ? getMaxQuizLength(catalog.questions) : 0,
+    [catalog],
   );
 
   const ranking = useMemo(
@@ -228,34 +237,17 @@ export default function App() {
     if (status === 'ready') focusTarget.current?.focus();
   }, [status, screen, currentIndex]);
 
-  const updatePreference = (parameter, value, defaultValue) => {
-    const url = new URL(window.location.href);
-    if (value === defaultValue) url.searchParams.delete(parameter);
-    else url.searchParams.set(parameter, value);
-    window.history.replaceState(null, '', url);
-  };
-
-  const changeLayout = (value) => {
-    setLayout(value);
-    updatePreference('layout', value, 'default');
-  };
-
-  const changeDemo = (enabled) => {
-    setDemo(enabled);
-    updatePreference('demo', enabled ? '1' : '', '');
-  };
-
   const restart = () => {
     if (catalog) window.history.replaceState(null, '', answersUrl(catalog, {}));
     setAnswers({});
     setCurrentIndex(0);
-    setNotice('');
+    setMaxProgressStep(1);
     setScreen('quiz');
   };
 
   const showResults = (nextAnswers) => {
     window.history.replaceState(null, '', answersUrl(catalog, nextAnswers));
-    setNotice('');
+    setMaxProgressStep(quizLength);
     setScreen('results');
   };
 
@@ -266,13 +258,14 @@ export default function App() {
       catalog.answersByKey,
     );
     setAnswers(nextAnswers);
-    if (currentIndex < visibleQuestions.length - 1) setCurrentIndex(currentIndex + 1);
-    else showResults(nextAnswers);
+    if (currentIndex < visibleQuestions.length - 1) {
+      setMaxProgressStep((maximum) => Math.max(maximum, currentIndex + 2));
+      setCurrentIndex(currentIndex + 1);
+    } else showResults(nextAnswers);
   };
 
   const goBack = () => {
     if (screen === 'results') {
-      setNotice('');
       setCurrentIndex(Math.max(0, quizState.visibleQuestions.length - 1));
       setScreen('quiz');
     } else if (currentIndex > 0) {
@@ -321,6 +314,7 @@ export default function App() {
   const currentQuestion = quizState.visibleQuestions[currentIndex];
   const selectedAnswerKey = answers[currentQuestion?.parameter];
   const canGoBack = currentIndex > 0 || screen === 'results';
+  const progressStep = maxProgressStep;
 
   return (
     <main className={`app app--${screen}`}>
@@ -335,31 +329,42 @@ export default function App() {
         <p>Тест от Т—Ж из нескольких вопросов</p>
       </header>
 
-      {source === 'snapshot' && (
-        <p className="notice" role="status">Онлайн-таблица недоступна. Используем сохранённый снимок афиши.</p>
-      )}
-      {notice && <p className="notice" role="status">{notice}</p>}
-
       {screen === 'quiz' && currentQuestion && (
-        <section className="quiz">
-          <fieldset key={currentQuestion.parameter}>
-            <legend ref={focusTarget} tabIndex={-1}>{currentQuestion.text}</legend>
-            <div className="answers">
-              {currentQuestion.answers.map((answer) => (
-                <button
-                  className={`answer ${selectedAnswerKey === answer.key ? 'answer--selected' : ''}`}
-                  type="button"
-                  aria-pressed={selectedAnswerKey === answer.key}
-                  key={answer.key}
-                  onClick={() => chooseAnswer(currentQuestion.parameter, answer.key)}
-                >
-                  {answer.label}
-                </button>
-              ))}
+        <>
+          <div className="quiz-progress">
+            <div
+              className="quiz-progress__track"
+              role="progressbar"
+              aria-label="Прогресс теста"
+              aria-valuemin={0}
+              aria-valuemax={quizLength}
+              aria-valuenow={progressStep}
+              aria-valuetext={`${progressStep} из ${quizLength}`}
+            >
+              <span style={{ width: `${progressStep / quizLength * 100}%` }} />
             </div>
-          </fieldset>
-          {currentIndex > 0 && <button className="quiz__back" type="button" onClick={goBack}>Назад</button>}
-        </section>
+            <span className="quiz-progress__label">{progressStep}/{quizLength}</span>
+          </div>
+          <section className="quiz">
+            <fieldset key={currentQuestion.parameter}>
+              <legend ref={focusTarget} tabIndex={-1}>{currentQuestion.text}</legend>
+              <div className="answers">
+                {currentQuestion.answers.map((answer) => (
+                  <button
+                    className={`answer ${selectedAnswerKey === answer.key ? 'answer--selected' : ''}`}
+                    type="button"
+                    aria-pressed={selectedAnswerKey === answer.key}
+                    key={answer.key}
+                    onClick={() => chooseAnswer(currentQuestion.parameter, answer.key)}
+                  >
+                    {answer.label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {currentIndex > 0 && <button className="quiz__back" type="button" onClick={goBack}>Назад</button>}
+          </section>
+        </>
       )}
 
       {screen === 'results' && ranking && (
@@ -381,25 +386,6 @@ export default function App() {
             <input className="share-url" type="text" readOnly aria-label="Ссылка на подборку" value={shareUrl} onFocus={(event) => event.target.select()} />
           )}
 
-          <div className="display-settings">
-            <fieldset className="layout-switcher">
-              <legend>Вариант выдачи</legend>
-              <div>
-                {LAYOUTS.map((value) => (
-                  <label key={value}>
-                    <input type="radio" name="layout" value={value} checked={layout === value} onChange={() => changeLayout(value)} />
-                    {value === 'default' ? '6 крупных + плитка' : value === 'mixed' ? 'Карточки разбавляют плитку' : 'Только плитку'}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <label className="demo-toggle">
-              <input type="checkbox" checked={demo} onChange={(event) => changeDemo(event.target.checked)} />
-              Демо-плашки
-            </label>
-            {demo && <p role="status">Показаны макетные плашки на двух результатах — это не реальные данные.</p>}
-          </div>
-
           {ranking.items.length > 0 ? (
             <>
               <div className={`performance-list performance-list--${layout}`}>
@@ -407,8 +393,7 @@ export default function App() {
                   <PerformanceCard
                     performance={performance}
                     featured={layout === 'default' || (layout === 'mixed' && (index === 0 || index === 3))}
-                    demo={demo}
-                    index={index}
+                    compact={layout === 'tile' || (layout === 'mixed' && index !== 0 && index !== 3)}
                     key={performance['afisha-link']}
                   />
                 ))}
@@ -416,8 +401,8 @@ export default function App() {
               {ranking.items.length > 6 && <h3 className="results__subtitle">Что ещё можете посмотреть</h3>}
               {visibleCount > 6 && (
                 <div className="performance-list performance-list--compact">
-                  {ranking.items.slice(6, visibleCount).map(({ performance }, index) => (
-                    <PerformanceCard performance={performance} demo={demo} index={index + 6} key={performance['afisha-link']} />
+                  {ranking.items.slice(6, visibleCount).map(({ performance }) => (
+                    <PerformanceCard performance={performance} compact key={performance['afisha-link']} />
                   ))}
                 </div>
               )}

@@ -34,6 +34,31 @@ export function pruneAnswers(questions, answers, answersByKey) {
   return normalizeQuizState(questions, answers, answersByKey).answers;
 }
 
+export function getMaxQuizLength(questions) {
+  const answersByKey = new Map(questions.flatMap((question) =>
+    question.answers.map((answer) => [answer.key, { question, answer }]),
+  ));
+  const conditionedParameters = new Set(questions.flatMap((question) => Object.keys(question.condition ?? {})));
+
+  function walk(index, answers) {
+    if (index === questions.length) return 0;
+    const question = questions[index];
+    if (!conditionMatches(question.condition, answers, answersByKey)) {
+      return walk(index + 1, answers);
+    }
+    if (!conditionedParameters.has(question.parameter)) {
+      return 1 + walk(index + 1, answers);
+    }
+
+    return 1 + Math.max(...question.answers.map((answer) => walk(index + 1, {
+      ...answers,
+      [question.parameter]: answer.key,
+    })));
+  }
+
+  return walk(0, {});
+}
+
 export function restoreAnswers(catalog, searchParams) {
   let foundParameters = 0;
   let validParameters = 0;

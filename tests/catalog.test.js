@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Papa from 'papaparse';
 import { parseCatalog } from '../src/lib/catalog.js';
-import { getVisibleQuestions, rankPerformances } from '../src/lib/quiz.js';
+import { getMaxQuizLength, getVisibleQuestions, rankPerformances } from '../src/lib/quiz.js';
 
 const [performancesCsv, tagsCsv] = await Promise.all([
   readFile(new URL('../public/data/performances.csv', import.meta.url), 'utf8'),
@@ -52,6 +52,7 @@ test('real snapshot parses as 100 performances and 10 ordered questions', () => 
   assert.deepEqual(catalog.questions.map((item) => item.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(catalog.performances[1].name, '"Бешеные деньги"');
   assert.equal(catalog.answersByKey.get('stage_format.puppets').question.parameter, 'stage_format');
+  assert.equal(getMaxQuizLength(catalog.questions), 9);
 });
 
 test('optional cashback and low-stock fields preserve the existing CSV schema', () => {

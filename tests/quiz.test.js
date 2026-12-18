@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   answerSummary,
+  getMaxQuizLength,
   getVisibleQuestions,
   normalizeQuizState,
   rankPerformances,
@@ -51,6 +52,35 @@ test('nested branches use only valid answers to visible earlier questions', () =
   );
 });
 
+test('maximum progress length follows the longest compatible branch', () => {
+  assert.equal(getMaxQuizLength(branchCatalog().questions), 4);
+
+  const incompatible = catalogFixture([
+    question('root', 1, [answer('root.children', 'children'), answer('root.adults', 'adults')]),
+    question('child', 2, [answer('child.musical', 'musical'), answer('child.drama', 'drama')], { root: ['children'] }),
+    question('adultOnly', 3, [answer('adultOnly.opera', 'opera'), answer('adultOnly.ballet', 'ballet')], { root: ['adults'], child: ['musical'] }),
+    question('final', 4, [answer('final.any', '', 0), answer('final.yes', 'yes')]),
+  ], []);
+  assert.equal(getMaxQuizLength(incompatible.questions), 3);
+
+  const impossibleLongBranch = catalogFixture([
+    question('root', 1, [answer('root.children', 'children'), answer('root.adults', 'adults')]),
+    question('child', 2, [answer('child.musical', 'musical'), answer('child.drama', 'drama')], { root: ['children'] }),
+    question('impossible', 3, [answer('impossible.a', 'a'), answer('impossible.b', 'b')], { root: ['adults'], child: ['musical'] }),
+  ], []);
+  assert.equal(getMaxQuizLength(impossibleLongBranch.questions), 2);
+});
+
+test('maximum quiz length enumerates incompatible branches and neutral answers', () => {
+  assert.equal(getMaxQuizLength(branchCatalog().questions), 4);
+
+  const neutralCatalog = catalogFixture([
+    question('first', 1, [answer('first.any', '', 0), answer('first.yes', 'yes')]),
+    question('child', 2, [answer('child.any', '', 0), answer('child.yes', 'yes')], { first: ['yes'] }),
+    question('last', 3, [answer('last.any', '', 0), answer('last.yes', 'yes')]),
+  ], []);
+  assert.equal(getMaxQuizLength(neutralCatalog.questions), 3);
+});
 test('an answer key from another question is rejected everywhere', () => {
   const catalog = branchCatalog();
   const answers = { root: 'branch.puppets', final: 'final.any' };
