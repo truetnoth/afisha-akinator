@@ -54,24 +54,17 @@ function BackIcon() {
   );
 }
 
-function ShareIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 12h14m-6-6 6 6-6 6" />
-    </svg>
-  );
-}
-
 function RestartIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m8 7-5 5 5 5m8-10 5 5-5 5M3 12h18" />
+      <path fill="currentColor" d="M19.5 10.5C20.052 10.5 20.5 10.948 20.5 11.5L20.5 12.701C20.5 13.524 20.501 14.202 20.456 14.752C20.41 15.314 20.312 15.831 20.064 16.317C19.681 17.069 19.069 17.681 18.316 18.065C17.831 18.312 17.314 18.41 16.752 18.456C16.202 18.501 15.524 18.5 14.7 18.5L8.25 18.5L8.25 19.126C8.25 19.885 7.405 20.338 6.773 19.917L4.334 18.29C3.77 17.914 3.77 17.086 4.334 16.71L6.773 15.083L6.894 15.015C7.507 14.72 8.25 15.163 8.25 15.874L8.25 16.5L14.7 16.5C15.557 16.5 16.139 16.5 16.589 16.463C17.027 16.427 17.252 16.362 17.408 16.283C17.784 16.091 18.09 15.785 18.282 15.409C18.362 15.252 18.427 15.027 18.463 14.589C18.5 14.139 18.5 13.557 18.5 12.701L18.5 11.5C18.5 10.948 18.948 10.5 19.5 10.5ZM15.75 3.874C15.75 3.116 16.595 2.663 17.227 3.083L19.666 4.71C20.23 5.086 20.23 5.914 19.666 6.29L17.227 7.917L17.106 7.986C16.493 8.28 15.75 7.837 15.75 7.126L15.75 6.5L9.3 6.5C8.443 6.5 7.861 6.501 7.411 6.537C6.973 6.573 6.748 6.638 6.592 6.718C6.216 6.91 5.909 7.216 5.718 7.592C5.638 7.748 5.573 7.973 5.537 8.411C5.5 8.861 5.5 9.444 5.5 10.3L5.5 11.5C5.5 12.052 5.052 12.5 4.5 12.5C3.948 12.5 3.5 12.052 3.5 11.5L3.5 10.3C3.5 9.477 3.499 8.799 3.544 8.248C3.59 7.686 3.688 7.169 3.936 6.684C4.319 5.931 4.931 5.319 5.684 4.936C6.169 4.689 6.686 4.59 7.248 4.544C7.798 4.499 8.476 4.5 9.3 4.5L15.75 4.5L15.75 3.874Z" />
     </svg>
   );
 }
 
-function PerformanceCard({ performance, featured = false, compact = false }) {
-  const { cashback, lowStock } = cardBadges(performance, compact);
+function PerformanceCard({ performance, featured = false }) {
+  const [hasImage, setHasImage] = useState(false);
+  const { cashback, lowStock } = cardBadges(performance);
   const cashbackLabel = cashback && `Кэшбэк ${new Intl.NumberFormat('ru-RU').format(cashback)}%`;
   const accessibilityLabel = [
     performance.name,
@@ -79,28 +72,35 @@ function PerformanceCard({ performance, featured = false, compact = false }) {
     cashbackLabel,
     'подробнее в Афише',
   ].filter(Boolean).join(' — ');
+  const cashbackBadge = cashback && (
+    <span className="badge badge--cashback">
+      <span className="badge__cashback-icon" aria-hidden="true" />
+      {new Intl.NumberFormat('ru-RU').format(cashback)}%
+    </span>
+  );
   const badges = (
     <>
       {lowStock && <span className="badge badge--low-stock">Успейте купить</span>}
-      {cashback && (
-        <span className="badge badge--cashback">
-          <span className="badge__cashback-icon" aria-hidden="true" />
-          {new Intl.NumberFormat('ru-RU').format(cashback)}%
-        </span>
-      )}
+      {!featured && cashbackBadge}
     </>
   );
 
   if (featured) {
     return (
       <a
-        className="performance-card performance-card--featured"
+        className={`performance-card performance-card--featured${hasImage ? ' performance-card--with-image' : ''}`}
         href={performance['afisha-link']}
         target="_blank"
         rel="noreferrer"
         aria-label={accessibilityLabel}
       >
-        <img src={performance.image} alt="" loading="lazy" />
+        <img
+          src={performance.image}
+          alt=""
+          loading="lazy"
+          onLoad={() => setHasImage(true)}
+          onError={() => setHasImage(false)}
+        />
         {badges}
         <div className="performance-card__body">
           <h3>{performance.name}</h3>
@@ -109,7 +109,7 @@ function PerformanceCard({ performance, featured = false, compact = false }) {
           <p className="performance-card__description">{performance.description}</p>
           <div className="performance-card__details">
             <span className="performance-card__price">{formatPrice(performance.price)}</span>
-            {performance.length && <span>{performance.length} минут</span>}
+            {cashbackBadge}
           </div>
         </div>
       </a>
@@ -343,7 +343,6 @@ export default function App() {
             >
               <span style={{ width: `${progressStep / quizLength * 100}%` }} />
             </div>
-            <span className="quiz-progress__label">{progressStep}/{quizLength}</span>
           </div>
           <section className="quiz">
             <fieldset key={currentQuestion.parameter}>
@@ -375,7 +374,7 @@ export default function App() {
 
           <div className="results__actions">
             <button className="button button--share" type="button" onClick={share}>
-              Поделиться подборкой <ShareIcon />
+              Поделиться подборкой
             </button>
             <button className="restart-button" type="button" onClick={restart} aria-label="Ещё раз">
               <RestartIcon />
@@ -393,7 +392,6 @@ export default function App() {
                   <PerformanceCard
                     performance={performance}
                     featured={layout === 'default' || (layout === 'mixed' && (index === 0 || index === 3))}
-                    compact={layout === 'tile' || (layout === 'mixed' && index !== 0 && index !== 3)}
                     key={performance['afisha-link']}
                   />
                 ))}
@@ -402,7 +400,7 @@ export default function App() {
               {visibleCount > 6 && (
                 <div className="performance-list performance-list--compact">
                   {ranking.items.slice(6, visibleCount).map(({ performance }) => (
-                    <PerformanceCard performance={performance} compact key={performance['afisha-link']} />
+                    <PerformanceCard performance={performance} key={performance['afisha-link']} />
                   ))}
                 </div>
               )}

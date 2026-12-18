@@ -7,9 +7,9 @@ function stableHash(value) {
   return hash >>> 0;
 }
 
-export function cardBadges(performance, compact = false) {
+export function cardBadges(performance) {
   const hash = stableHash(performance['afisha-link']);
-  const cashback = performance.cashback_percent ?? (compact ? [5, 7, 10, 15][hash % 4] : null);
-  const lowStock = performance.low_stock || (compact && hash % 5 === 0);
+  const cashback = performance.cashback_percent ?? [5, 7, 10, 15][hash % 4];
+  const lowStock = performance.low_stock || hash % 5 === 0;
   return { cashback, lowStock };
 }
