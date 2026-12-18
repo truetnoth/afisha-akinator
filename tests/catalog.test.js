@@ -10,7 +10,7 @@ const [performancesCsv, tagsCsv] = await Promise.all([
   readFile(new URL('../public/data/tags.csv', import.meta.url), 'utf8'),
 ]);
 
-function csvFixture(rows) {
+function csvFixture(rows, extraPerformanceFields = {}) {
   const parameters = [...new Set(rows.map((row) => row.parameter))];
   const tagHeaders = [
     '№', 'Вопрос', 'Ключ параметра', 'Ключ ответа', 'Вариант ответа',
@@ -25,12 +25,13 @@ function csvFixture(rows) {
   const performanceHeaders = [
     'afisha-link', 'name', 'image', 'date', 'theatre', 'price', 'age', 'length',
     'description', ...parameters, 'genre', 'meta_notes', 'meta_source', 'editorial_priority',
+    ...Object.keys(extraPerformanceFields),
   ];
   const firstAnswers = Object.fromEntries(rows.map((row) => [row.parameter, row.tag]));
   const performanceRow = [
     'https://example.com/show', 'Show', 'https://example.com/image.jpg', '', 'Theatre',
     '1000', '12+', '120', 'Description', ...parameters.map((parameter) => firstAnswers[parameter]),
-    'Drama', '', '', '1',
+    'Drama', '', '', '1', ...Object.values(extraPerformanceFields),
   ];
 
   return {
@@ -51,6 +52,24 @@ test('real snapshot parses as 100 performances and 10 ordered questions', () => 
   assert.deepEqual(catalog.questions.map((item) => item.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(catalog.performances[1].name, '"Бешеные деньги"');
   assert.equal(catalog.answersByKey.get('stage_format.puppets').question.parameter, 'stage_format');
+});
+
+test('optional cashback and low-stock fields preserve the existing CSV schema', () => {
+  const rows = [
+    { number: 1, parameter: 'mood', key: 'mood.a', tag: 'a' },
+    { number: 1, parameter: 'mood', key: 'mood.b', tag: 'b' },
+  ];
+  const withoutFields = parseRows(rows).performances[0];
+  assert.equal(withoutFields.cashback_percent, null);
+  assert.equal(withoutFields.low_stock, false);
+
+  const fixture = csvFixture(rows, { cashback_percent: '7,5', low_stock: '1' });
+  const performance = parseCatalog(fixture.performances, fixture.tags).performances[0];
+  assert.equal(performance.cashback_percent, 7.5);
+  assert.equal(performance.low_stock, true);
+
+  const invalid = csvFixture(rows, { cashback_percent: '101', low_stock: '' });
+  assert.equal(parseCatalog(invalid.performances, invalid.tags).performances[0].cashback_percent, null);
 });
 
 test('real children branch excludes 18+ and recalculates editorial neutral results', () => {

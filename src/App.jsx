@@ -7,6 +7,13 @@ const SNAPSHOT_URLS = {
   tags: `${import.meta.env.BASE_URL}data/tags.csv`,
 };
 
+const LAYOUTS = ['default', 'mixed', 'tile'];
+
+function initialLayout() {
+  const value = new URLSearchParams(window.location.search).get('layout');
+  return LAYOUTS.includes(value) ? value : 'default';
+}
+
 function answersUrl(catalog, answers) {
   const url = new URL(window.location.href);
   for (const question of catalog.questions) url.searchParams.delete(question.parameter);
@@ -44,7 +51,32 @@ function BackIcon() {
   );
 }
 
-function PerformanceCard({ performance, featured = false }) {
+function ShareIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12h14m-6-6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function RestartIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m8 7-5 5 5 5m8-10 5 5-5 5M3 12h18" />
+    </svg>
+  );
+}
+
+function PerformanceCard({ performance, featured = false, demo = false, index = 0 }) {
+  const cashback = performance.cashback_percent ?? (demo && index === 0 ? 7 : null);
+  const lowStock = performance.low_stock || (demo && index === 1);
+  const badges = (
+    <span className="performance-card__badges">
+      {cashback && <span className="badge">Кэшбэк {new Intl.NumberFormat('ru-RU').format(cashback)}%</span>}
+      {lowStock && <span className="badge">Успейте купить</span>}
+    </span>
+  );
+
   if (featured) {
     return (
       <a
@@ -55,6 +87,7 @@ function PerformanceCard({ performance, featured = false }) {
         aria-label={`${performance.name} — подробнее в Афише`}
       >
         <img src={performance.image} alt="" loading="lazy" />
+        {(cashback || lowStock) && badges}
         <div className="performance-card__body">
           <h3>{performance.name}</h3>
           <p className="performance-card__theatre">{performance.theatre}</p>
@@ -78,6 +111,7 @@ function PerformanceCard({ performance, featured = false }) {
       aria-label={`${performance.name} — подробнее в Афише`}
     >
       <img src={performance.image} alt="" loading="lazy" />
+      {(cashback || lowStock) && badges}
       <div className="performance-card__body">
         <p className="performance-card__price">{formatPrice(performance.price)}</p>
         <h3>{performance.name}</h3>
@@ -98,11 +132,13 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
-  const [additionalResultsCount, setAdditionalResultsCount] = useState(0);
+  const [layout, setLayout] = useState(initialLayout);
+  const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get('demo') === '1');
+  const [visibleCount, setVisibleCount] = useState(6);
   const requestId = useRef(0);
   const requestController = useRef(null);
   const focusTarget = useRef(null);
-  const additionalResults = useRef(null);
+  const loadMoreTarget = useRef(null);
 
   const load = useCallback(() => {
     const id = ++requestId.current;
@@ -166,14 +202,21 @@ export default function App() {
   useEffect(() => {
     setShareMessage('');
     setShareUrl('');
-    setAdditionalResultsCount(0);
+    setVisibleCount(6);
   }, [answers, screen]);
 
+  const hasMore = Boolean(ranking && visibleCount < ranking.items.length);
   useEffect(() => {
-    if (additionalResultsCount > 0) {
-      additionalResults.current?.querySelectorAll('a')[additionalResultsCount - 10]?.focus();
-    }
-  }, [additionalResultsCount]);
+    const target = loadMoreTarget.current;
+    if (!target || screen !== 'results' || !hasMore) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisibleCount((count) => Math.min(count + 10, ranking.items.length));
+      }
+    }, { rootMargin: '200px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, ranking, screen]);
 
   useEffect(() => {
     if (currentIndex >= quizState.visibleQuestions.length) {
@@ -184,6 +227,23 @@ export default function App() {
   useEffect(() => {
     if (status === 'ready') focusTarget.current?.focus();
   }, [status, screen, currentIndex]);
+
+  const updatePreference = (parameter, value, defaultValue) => {
+    const url = new URL(window.location.href);
+    if (value === defaultValue) url.searchParams.delete(parameter);
+    else url.searchParams.set(parameter, value);
+    window.history.replaceState(null, '', url);
+  };
+
+  const changeLayout = (value) => {
+    setLayout(value);
+    updatePreference('layout', value, 'default');
+  };
+
+  const changeDemo = (enabled) => {
+    setDemo(enabled);
+    updatePreference('demo', enabled ? '1' : '', '');
+  };
 
   const restart = () => {
     if (catalog) window.history.replaceState(null, '', answersUrl(catalog, {}));
@@ -308,38 +368,66 @@ export default function App() {
             ? 'Вот спектакли, с которых хорошо начинать'
             : 'Вот какие спектакли мы советуем, опираясь на ваши ответы'}</h2>
 
-          {ranking.items.length > 0 ? (
-            <>
-              <div className="performance-list performance-list--featured">
-                {ranking.items.slice(0, 6).map(({ performance }) => (
-                  <PerformanceCard performance={performance} featured key={performance['afisha-link']} />
+          <div className="results__actions">
+            <button className="button button--share" type="button" onClick={share}>
+              Поделиться подборкой <ShareIcon />
+            </button>
+            <button className="restart-button" type="button" onClick={restart} aria-label="Ещё раз">
+              <RestartIcon />
+            </button>
+          </div>
+          {shareMessage && <p className="share-message" role="status">{shareMessage}</p>}
+          {shareUrl && (
+            <input className="share-url" type="text" readOnly aria-label="Ссылка на подборку" value={shareUrl} onFocus={(event) => event.target.select()} />
+          )}
+
+          <div className="display-settings">
+            <fieldset className="layout-switcher">
+              <legend>Вариант выдачи</legend>
+              <div>
+                {LAYOUTS.map((value) => (
+                  <label key={value}>
+                    <input type="radio" name="layout" value={value} checked={layout === value} onChange={() => changeLayout(value)} />
+                    {value === 'default' ? '6 крупных + плитка' : value === 'mixed' ? 'Карточки разбавляют плитку' : 'Только плитку'}
+                  </label>
                 ))}
               </div>
-              {additionalResultsCount > 0 && (
-                <div className="performance-list performance-list--compact" ref={additionalResults}>
-                  {ranking.items.slice(6, 6 + additionalResultsCount).map(({ performance }) => (
-                    <PerformanceCard performance={performance} key={performance['afisha-link']} />
+            </fieldset>
+            <label className="demo-toggle">
+              <input type="checkbox" checked={demo} onChange={(event) => changeDemo(event.target.checked)} />
+              Демо-плашки
+            </label>
+            {demo && <p role="status">Показаны макетные плашки на двух результатах — это не реальные данные.</p>}
+          </div>
+
+          {ranking.items.length > 0 ? (
+            <>
+              <div className={`performance-list performance-list--${layout}`}>
+                {ranking.items.slice(0, 6).map(({ performance }, index) => (
+                  <PerformanceCard
+                    performance={performance}
+                    featured={layout === 'default' || (layout === 'mixed' && (index === 0 || index === 3))}
+                    demo={demo}
+                    index={index}
+                    key={performance['afisha-link']}
+                  />
+                ))}
+              </div>
+              {ranking.items.length > 6 && <h3 className="results__subtitle">Что ещё можете посмотреть</h3>}
+              {visibleCount > 6 && (
+                <div className="performance-list performance-list--compact">
+                  {ranking.items.slice(6, visibleCount).map(({ performance }, index) => (
+                    <PerformanceCard performance={performance} demo={demo} index={index + 6} key={performance['afisha-link']} />
                   ))}
                 </div>
               )}
-              {additionalResultsCount < ranking.items.length - 6 && (
-                <button className="more-button" type="button" onClick={() => setAdditionalResultsCount((count) => count + 10)}>Ещё</button>
-              )}
+              {hasMore && <div className="load-more" ref={loadMoreTarget} aria-hidden="true" />}
             </>
           ) : (
             <div className="empty-results">
               <h2>Подходящих спектаклей не нашлось</h2>
               <p>Попробуйте пройти опрос ещё раз и изменить ответы.</p>
             </div>
-          )}
-
-          <div className="results__actions">
-            <button className="button button--share" type="button" onClick={share}>Поделиться ссылкой на подборку</button>
-            <button className="restart-button" type="button" onClick={restart}>Пройти тест еще раз</button>
-          </div>
-          {shareMessage && <p className="share-message" role="status">{shareMessage}</p>}
-          {shareUrl && (
-            <input className="share-url" type="text" readOnly aria-label="Ссылка на подборку" value={shareUrl} onFocus={(event) => event.target.select()} />
           )}
         </section>
       )}

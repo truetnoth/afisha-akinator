@@ -250,6 +250,10 @@ function parsePerformances(csv, questions, allowedTags) {
       performance.editorial_priority = null;
     }
 
+    const cashback = Number(String(performance.cashback_percent ?? '').replace(',', '.'));
+    performance.cashback_percent = Number.isFinite(cashback) && cashback > 0 && cashback <= 100 ? cashback : null;
+    performance.low_stock = ['1', 'true', 'yes', 'да'].includes(String(performance.low_stock).toLowerCase());
+
     for (const question of questions) {
       if (!headers.includes(question.parameter)) {
         throw new Error(`Performances: missing tag column "${question.parameter}"`);
